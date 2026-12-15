@@ -63,6 +63,20 @@ with no private information; rewrite affected sections when the code changes.
 - Today's files must stay in `recording/` or `ready/` to keep numbering correct.
 - Streamlink runs with `--no-config` and public access; config changes need a restart.
 
+## Deployment
+
+- Docker image: single stage on `ghcr.io/astral-sh/uv:<uv>-python3.13-trixie-slim` (uv version matches
+  `mise.toml`). `uv sync --frozen --no-dev` at build time; the entry point is
+  `uv run --project=/app --no-sync recorder` in `/recorder`. `--no-sync` keeps uv from touching the
+  root-owned `/app` when running as a non-root UID; uv forwards SIGTERM to the recorder.
+  `HOME=/tmp` keeps Streamlink/chat-downloader caches writable.
+- `.dockerignore` allowlists `pyproject.toml`, `uv.lock`, and `src/`, so configs and recordings never
+  enter the image.
+- `deploy/compose.yaml` is the server-side file: the server folder holds only `compose.yaml`,
+  `config.toml` (default `data_dir = "."`), `recording/`, and `ready/`, mounted at `/recorder`.
+  `init: true` and `stop_grace_period: 60s` let SIGTERM stop the child processes cleanly;
+  `user: 1000:1000` keeps files owned by the server user. Replace `OWNER` with the registry owner.
+
 ## External API evidence (Streamlink 8.6.1, chat-downloader 0.2.8)
 
 - Streamlink `--json` without a stream name prints `{"metadata": {"id": ...}}`; the Twitch plugin
