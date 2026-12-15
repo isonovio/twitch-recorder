@@ -1,28 +1,76 @@
-# Project conventions
+# Twitch recorder
 
-- Use `config.toml` as the default configuration filename.
-- Use mise for environment and tooling management, and uv for the Python project.
-- Prefer existing libraries over hand-rolled implementations, including typed TOML deserialization.
-- Keep the recorder small and close to the existing Streamlink wait-and-record loop;
-  a database is unnecessary for the basic recording workflow.
-- Configure each Twitch channel with a display name, Twitch channel name, and timezone.
-  Display names are restricted to `[A-Za-z0-9_]+` so filenames stay unambiguous.
-- Use Streamlink to monitor and record video, and chat-downloader to record chat.
-- Name completed video files `yyyy-mm-dd-n--name--streamlink.ts`, where `n` is
-  the streamer's stream number for that day. Give chat files the same basename.
-- Move completed video and chat recordings from `recording/` to `ready/`.
-- Keep this file focused on useful project instructions; do not include private information.
-- Source lives in the `src/recorder` package (uv_build backend, `recorder` console script),
-  split in dependency order: `config` (typed TOML config) → `recording` (numbering, file
-  pair moves, instance lock) → `streams` (Streamlink and chat-downloader subprocesses) →
-  `monitor` (per-channel broadcast loop, concurrent run) → `cli` (Typer entry point).
-- Keep inputs typed at the boundary: config validation lives in msgspec `Meta` constraints
-  plus `__post_init__` for cross-field rules; CLI options come from Typer's typed signature;
-  Streamlink's `--json` output decodes into msgspec structs.
-- Broadcast IDs only decide whether a failed capture's retry appends to the same file.
-  After a successful capture, the same ID returning live starts the next number:
-  Streamlink 8.6 exits 0 on an implicit HLS end (no new segments before the queue
-  deadline), not only on a real end, while read timeouts exit non-zero.
-- Channel monitors are isolated: `monitor` logs `OSError`/`RuntimeError`/`ValueError`
-  from live checks, capture setup, and moves, then retries; only cancellation ends it.
-- `mise run test` runs unittest, Ruff lint, Ruff format check, and pyright; keep all four clean.
+Small Python program that watches Twitch channels and archives each broadcast's video and chat
+as a matching file pair. Runs on macOS/Linux. Keep this file a description of the current state
+with no private information; rewrite affected sections when the code changes.
+
+## Getting started
+
+- Tooling: mise pins Python and uv (`mise.toml`); uv manages dependencies (`pyproject.toml`, `uv.lock`).
+- `mise trust && mise install`, then `uv sync`.
+- `mise run test`: unittest, Ruff lint, Ruff format check, pyright. Keep all four clean.
+- `uv run recorder --check` validates `config.toml`; `uv run recorder` records.
+  `--config other.toml` selects another file; `python -m recorder` also works.
+
+## Requirements
+
+- Channels are configured in `config.toml` (default: current directory) as `[[channels]]` with
+  `name`, `twitch_channel`, `timezone` (IANA). Top-level options: `data_dir` (relative to the
+  config file), `poll_seconds` (30), `retry_seconds` (15), `quality` ("best").
+- Streamlink monitors and records video; chat-downloader records chat.
+- Completed files: `yyyy-mm-dd-n--name--streamlink.ts` plus the same basename with `.jsonl` for chat.
+  The date is the channel's timezone at capture start; `n` starts at 1 per name per day.
+- Capture into `<data_dir>/recording/`, move completed pairs to `<data_dir>/ready/`.
+- Prefer existing libraries over hand-rolled code; keep the design simple. No database.
+
+## Layout
+
+`src/recorder` package (uv_build backend, `recorder` console script), in dependency order:
+
+- `config`: frozen `Channel`/`Config` dataclasses decoded by `msgspec.toml.decode(..., type=Config)`.
+  Field rules are msgspec `Meta` constraints (name `[A-Za-z0-9_]+`, Twitch login `[A-Za-z0-9_]{1,25}`,
+  positive intervals, non-empty channels/quality); `__post_init__` checks timezone and uniqueness.
+- `recording`: `Recording` file pair. `start` scans `recording/` and `ready/` for the highest daily
+  number and reserves the next by touching both files; `finish` refuses to overwrite, then moves
+  both. `instance_lock` is an `fcntl` lock on `<data_dir>/.recorder.lock`.
+- `streams`: subprocesses spawned in their own session via `spawn`, stopped by `stop_process`
+  (SIGINT, then kill after 10 s). `wait_for_live` runs Streamlink with `--retry-streams` and
+  `--retry-max=0 --json`, decoding the broadcast ID into msgspec structs. `record_video` appends
+  Streamlink `--stdout` output to the `.ts`; `record_chat` loops chat-downloader's JSONL writer;
+  `capture` runs both and stops chat when video ends.
+- `monitor`: per-channel loop; `run` starts one per channel and cancels all on SIGINT/SIGTERM.
+- `cli`: Typer command with typed options.
+- `tests/test_recorder.py`: simulated broadcasts and processes; no Twitch access needed.
+
+## Behavior and invariants
+
+- An in-memory broadcast ID only decides whether a failed capture's retry appends to the same
+  file. `--hls-live-restart` is used only while the video file is empty (first attempt).
+- After a successful capture, the same ID returning live starts the next number.
+- Shutdown leaves partial pairs in `recording/`; a restart starts a new number with no broadcast
+  recovery. A failed capture followed by a different broadcast also stays in `recording/`.
+- Each channel logs and retries its own `OSError`/`RuntimeError`/`ValueError` after `retry_seconds`;
+  only cancellation ends a monitor. A failed move leaves its pair in `recording/`.
+- The two moves in `finish` are separate; an interruption between them leaves one file behind.
+- Today's files must stay in `recording/` or `ready/` to keep numbering correct.
+- Streamlink runs with `--no-config` and public access; config changes need a restart.
+
+## External API evidence (Streamlink 8.6.1, chat-downloader 0.2.8)
+
+- Streamlink `--json` without a stream name prints `{"metadata": {"id": ...}}`; the Twitch plugin
+  fills `id` from the GQL stream ID. `--retry-max 0` retries forever.
+- Streamlink exits 0 on an explicit `ENDLIST` or an implicit HLS end (no new segments before the
+  queue deadline, e.g. a streamer reconnect); a read timeout exits non-zero.
+- chat-downloader `--overwrite=false` appends to an existing file; SIGINT closes the writer cleanly.
+- Both CLIs accept `--option=value`.
+
+## Conventions
+
+- Ruff: line length 120, `skip-magic-trailing-comma`; shorten long calls with constants/helpers
+  rather than `# fmt: skip`.
+- Inputs are typed at boundaries: msgspec for config and Streamlink JSON, Typer for CLI options.
+- Keep README minimal (config example and usage).
+
+## Status
+
+- Live Twitch capture has not been verified end to end.
