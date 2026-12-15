@@ -9,12 +9,13 @@ with no private information; rewrite affected sections when the code changes.
 - Tooling: mise pins Python and uv (`mise.toml`); uv manages dependencies (`pyproject.toml`, `uv.lock`).
 - `mise trust && mise install`, then `uv sync`.
 - `mise run test`: unittest, Ruff lint, Ruff format check, pyright. Keep all four clean.
-- `uv run recorder --check` validates `config.toml`; `uv run recorder` records.
-  `--config other.toml` selects another file; `python -m recorder` also works.
+- `cp config.example.toml config.toml` (gitignored), then `uv run recorder --config config.toml --check`
+  validates it and `uv run recorder --config config.toml` records. `--config` is required;
+  `python -m recorder` also works.
 
 ## Requirements
 
-- Channels are configured in `config.toml` (default: current directory) as `[[channels]]` with
+- Channels are configured in a TOML file passed with `--config` as `[[channels]]` with
   `name`, `twitch_channel`, `timezone` (IANA). Top-level options: `data_dir` (relative to the
   config file), `poll_seconds` (30), `retry_seconds` (15), `quality` ("best").
 - Streamlink monitors and records video; chat-downloader records chat.
@@ -77,7 +78,8 @@ with no private information; rewrite affected sections when the code changes.
   `ghcr.io/<owner>/twitch-recorder` tagged `latest` and `sha-<short>`, authenticating with the
   workflow's `GITHUB_TOKEN` (`packages: write`).
 - `deploy/compose.yaml` is the server-side file: the server folder holds only `compose.yaml`,
-  `config.toml` (default `data_dir = "."`), `recording/`, and `ready/`, mounted at `/recorder`.
+  `config.toml`, and the data directory (`data_dir`, e.g. `data/`), mounted at `/recorder`; compose
+  passes `--config config.toml`.
   `init: true` and `stop_grace_period: 60s` let SIGTERM stop the child processes cleanly;
   `user: 1000:1000` keeps files owned by the server user.
 

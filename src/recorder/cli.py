@@ -14,7 +14,7 @@ app = typer.Typer(add_completion=False)
 
 @app.command()
 def main(
-    config_path: Annotated[Path, typer.Option("--config")] = Path("config.toml"),
+    config_path: Annotated[Path, typer.Option("--config", help="Path to the TOML configuration")],
     check: Annotated[bool, typer.Option("--check", help="Validate configuration without recording")] = False,
 ) -> None:
     """Small Twitch video/chat monitor."""

@@ -1,0 +1,9 @@
+data_dir = "data"
+poll_seconds = 30
+retry_seconds = 15
+quality = "best"
+
+[[channels]]
+name = "Alice"
+twitch_channel = "alice_twitch"
+timezone = "America/New_York"

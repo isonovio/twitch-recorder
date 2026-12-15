@@ -5,3 +5,4 @@ __pycache__/
 recording/
 ready/
 .recorder.lock
+config.toml
