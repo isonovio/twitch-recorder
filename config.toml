@@ -1,7 +1,7 @@
 poll_seconds = 30
 retry_seconds = 15
 quality = "best"
-data_dir = "./recordings/"
+data_dir = "./data/"
 
 [[channels]]
 name = "Affinity"
