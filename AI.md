@@ -25,3 +25,4 @@
   deadline), not only on a real end, while read timeouts exit non-zero.
 - Channel monitors are isolated: `monitor` logs `OSError`/`RuntimeError`/`ValueError`
   from live checks, capture setup, and moves, then retries; only cancellation ends it.
+- `mise run test` runs unittest, Ruff lint, Ruff format check, and pyright; keep all four clean.

@@ -15,7 +15,10 @@ dependencies = [
 recorder = "recorder.cli:app"
 
 [dependency-groups]
-dev = ["ruff>=0.12"]
+dev = [
+    "pyright[nodejs]>=1.1.414",
+    "ruff>=0.12",
+]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.13"]
