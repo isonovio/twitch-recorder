@@ -39,3 +39,6 @@ skip-magic-trailing-comma = true
 
 [tool.uv.build-backend]
 module-name = "recorder"
+
+[tool.pyright]
+typeCheckingMode = "strict"

@@ -30,27 +30,35 @@ with no private information; rewrite affected sections when the code changes.
 - `config`: frozen `Channel`/`Config` dataclasses decoded by `msgspec.toml.decode(..., type=Config)`.
   Field rules are msgspec `Meta` constraints (name `[A-Za-z0-9_]+`, Twitch login `[A-Za-z0-9_]{1,25}`,
   positive intervals, non-empty channels/quality); `__post_init__` checks timezone and uniqueness.
-- `recording`: `Recording` file pair. `start` scans `recording/` and `ready/` for the highest daily
-  number and reserves the next by touching both files; `finish` refuses to overwrite, then moves
-  both. `instance_lock` is an `fcntl` lock on `<data_dir>/.recorder.lock`.
-- `streams`: subprocesses spawned in their own session via `spawn`, stopped by `stop_process`
-  (SIGINT, then kill after 10 s). `wait_for_live` runs Streamlink with `--retry-streams` and
-  `--retry-max=0 --json`, decoding the broadcast ID into msgspec structs. `record_video` appends
-  Streamlink `--stdout` output to the `.ts`; `record_chat` loops chat-downloader's JSONL writer;
-  `capture` runs both and stops chat when video ends.
-- `monitor`: per-channel loop; `run` starts one per channel and cancels all on SIGINT/SIGTERM.
+- `recording`: `Recording(root, stem, broadcast_id)` owns the data-dir layout; `video`/`chat` are
+  paths in `recording/`. `start` takes the channel-local day and the next number (highest match in
+  `recording/` and `ready/`, plus one) and reserves the pair by touching both files; `finish` refuses
+  to overwrite, then moves both to `ready/`. `instance_lock` is an `fcntl` lock on
+  `<data_dir>/.recorder.lock`.
+- `client`: external CLIs, knowing nothing of channels or config.
+  - `process`: spawns subprocesses in their own session; `stop` sends SIGINT, then kills after 10 s
+    (also on cancellation). `run` returns the exit code; `output` returns stdout or raises `RuntimeError`.
+  - `streamlink`: `wait_for_live` (`--retry-streams`, `--retry-max=0 --json`, broadcast ID decoded
+    into msgspec structs) and `record` (append `--stdout` to a file, optional `--hls-live-restart`).
+  - `chat_downloader`: `record` runs the native JSONL writer until it exits.
+- `streams`: thin wrappers mapping `Channel`/`Config`/`Recording` onto the clients. `record_chat`
+  restarts chat after `retry_seconds`; `capture` runs video and chat together and stops chat when
+  video ends.
+- `monitor`: per-channel loop holding the unfinished `Recording`; `run` starts one per channel in a
+  `TaskGroup` and cancels its own task on SIGINT/SIGTERM, which cancels every channel.
 - `cli`: Typer command with typed options.
 - `tests/test_recorder.py`: simulated broadcasts and processes; no Twitch access needed.
 
 ## Behavior and invariants
 
-- An in-memory broadcast ID only decides whether a failed capture's retry appends to the same
-  file. `--hls-live-restart` is used only while the video file is empty (first attempt).
+- The unfinished `Recording`'s broadcast ID only decides whether a retry appends to the same
+  pair. `--hls-live-restart` is used only while the video file is empty (first attempt).
 - After a successful capture, the same ID returning live starts the next number.
 - Shutdown leaves partial pairs in `recording/`; a restart starts a new number with no broadcast
   recovery. A failed capture followed by a different broadcast also stays in `recording/`.
 - Each channel logs and retries its own `OSError`/`RuntimeError`/`ValueError` after `retry_seconds`;
-  only cancellation ends a monitor. A failed move leaves its pair in `recording/`.
+  only cancellation ends a monitor. A failed move leaves its pair in `recording/`; if the same
+  broadcast returns live, it appends to that pair.
 - The two moves in `finish` are separate; an interruption between them leaves one file behind.
 - Today's files must stay in `recording/` or `ready/` to keep numbering correct.
 - Streamlink runs with `--no-config` and public access; config changes need a restart.
@@ -69,6 +77,7 @@ with no private information; rewrite affected sections when the code changes.
 - Ruff: line length 120, `skip-magic-trailing-comma`; shorten long calls with constants/helpers
   rather than `# fmt: skip`.
 - Inputs are typed at boundaries: msgspec for config and Streamlink JSON, Typer for CLI options.
+- Pyright runs in strict mode; module-internal names carry a leading underscore.
 - Keep README minimal (config example and usage).
 
 ## Status

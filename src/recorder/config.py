@@ -5,15 +5,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import msgspec
 
-Name = Annotated[str, msgspec.Meta(pattern=r"^[A-Za-z0-9_]+$")]
-TwitchLogin = Annotated[str, msgspec.Meta(pattern=r"^[A-Za-z0-9_]{1,25}$")]
-Seconds = Annotated[float, msgspec.Meta(gt=0)]
+_Name = Annotated[str, msgspec.Meta(pattern=r"^[A-Za-z0-9_]+$")]
+_TwitchLogin = Annotated[str, msgspec.Meta(pattern=r"^[A-Za-z0-9_]{1,25}$")]
+_Seconds = Annotated[float, msgspec.Meta(gt=0)]
 
 
 @dataclass(frozen=True)
 class Channel:
-    name: Name
-    twitch_channel: TwitchLogin
+    name: _Name
+    twitch_channel: _TwitchLogin
     timezone: str
 
     def __post_init__(self) -> None:
@@ -31,8 +31,8 @@ class Channel:
 class Config:
     channels: Annotated[list[Channel], msgspec.Meta(min_length=1)]
     data_dir: str = "."
-    poll_seconds: Seconds = 30
-    retry_seconds: Seconds = 15
+    poll_seconds: _Seconds = 30
+    retry_seconds: _Seconds = 15
     quality: Annotated[str, msgspec.Meta(min_length=1)] = "best"
 
     def __post_init__(self) -> None:

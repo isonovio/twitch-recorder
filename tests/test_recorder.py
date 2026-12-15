@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from recorder.config import Channel, Config, load_config
@@ -21,16 +22,16 @@ class RecordingTests(unittest.TestCase):
         self.now = datetime(2026, 10, 6, 2, tzinfo=UTC)
 
     def test_timezone_numbering_from_both_directories(self):
-        first = Recording.start(self.root, self.channel, self.now)
+        first = Recording.start(self.root, self.channel, "b", self.now)
         self.assertEqual(first.video.name, "2026-10-05-1--Alice_test--streamlink.ts")
         first.finish()
-        second = Recording.start(self.root, self.channel, self.now)
+        second = Recording.start(self.root, self.channel, "b", self.now)
         self.assertEqual(second.video.name, "2026-10-05-2--Alice_test--streamlink.ts")
-        third = Recording.start(self.root, self.channel, self.now)
+        third = Recording.start(self.root, self.channel, "b", self.now)
         self.assertEqual(third.video.name, "2026-10-05-3--Alice_test--streamlink.ts")
         self.assertEqual(third.chat.name, "2026-10-05-3--Alice_test--streamlink.jsonl")
         tomorrow = datetime(2026, 10, 6, 12, tzinfo=UTC)
-        next_day = Recording.start(self.root, self.channel, tomorrow)
+        next_day = Recording.start(self.root, self.channel, "b", tomorrow)
         self.assertEqual(next_day.video.name, "2026-10-06-1--Alice_test--streamlink.ts")
 
     def test_counter_uses_maximum_and_chat_only_reservation(self):
@@ -38,11 +39,11 @@ class RecordingTests(unittest.TestCase):
         directory.mkdir()
         (directory / "2026-10-05-7--Alice_test--streamlink.jsonl").touch()
         (directory / "2026-10-05-999--Alice--streamlink.ts").touch()
-        result = Recording.start(self.root, self.channel, self.now)
+        result = Recording.start(self.root, self.channel, "b", self.now)
         self.assertEqual(result.video.name, "2026-10-05-8--Alice_test--streamlink.ts")
 
     def test_never_overwrites_ready_pair(self):
-        recording = Recording.start(self.root, self.channel, self.now)
+        recording = Recording.start(self.root, self.channel, "b", self.now)
         (self.root / "ready" / recording.chat.name).write_text("existing")
         with self.assertRaises(FileExistsError):
             recording.finish()
@@ -93,9 +94,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory)
             channel = Channel("Alice", "alice", "UTC")
             config = Config([channel], str(root), poll_seconds=0.001, retry_seconds=0.001)
-            captured = []
+            captured: list[Recording] = []
 
-            async def capture(channel, config, recording):
+            async def fake_capture(channel: Channel, config: Config, recording: Recording) -> int:
                 captured.append(recording)
                 with recording.video.open("ab") as file:
                     file.write(b"ts-data")
@@ -104,7 +105,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             wait = AsyncMock(
                 side_effect=["one", RuntimeError("network failure"), "one", "one", "two", asyncio.CancelledError]
             )
-            with patch("recorder.monitor.wait_for_live", wait), patch("recorder.monitor.capture", capture):
+            with patch("recorder.monitor.wait_for_live", wait), patch("recorder.monitor.capture", fake_capture):
                 with self.assertRaises(asyncio.CancelledError):
                     await monitor(channel, config)
             self.assertEqual(len(captured), 4)
@@ -134,8 +135,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             channel = Channel("Alice", "alice", "UTC")
             config = Config([channel], str(root), retry_seconds=0.001, poll_seconds=0.001)
             wait = AsyncMock(side_effect=["one", "two", asyncio.CancelledError])
-            capture = AsyncMock(side_effect=[1, 0])
-            with patch("recorder.monitor.wait_for_live", wait), patch("recorder.monitor.capture", capture):
+            fake_capture = AsyncMock(side_effect=[1, 0])
+            with patch("recorder.monitor.wait_for_live", wait), patch("recorder.monitor.capture", fake_capture):
                 with self.assertRaises(asyncio.CancelledError):
                     await monitor(channel, config)
             self.assertEqual(len(list((root / "recording").iterdir())), 2)
@@ -147,23 +148,23 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             channel = Channel("Alice", "alice", "UTC")
             config = Config([channel], str(root), retry_seconds=0.001, poll_seconds=0.001)
             wait = AsyncMock(side_effect=["one", "one", "two", asyncio.CancelledError])
-            capture = AsyncMock(side_effect=[OSError("spawn failed"), 0, 0])
+            fake_capture = AsyncMock(side_effect=[OSError("spawn failed"), 0, 0])
             real_finish = Recording.finish
             failures = [FileExistsError("ready pair exists")]
 
-            def finish(recording):
+            def finish(recording: Recording) -> None:
                 if failures:
                     raise failures.pop()
                 real_finish(recording)
 
             with (
                 patch("recorder.monitor.wait_for_live", wait),
-                patch("recorder.monitor.capture", capture),
+                patch("recorder.monitor.capture", fake_capture),
                 patch.object(Recording, "finish", finish),
             ):
                 with self.assertRaises(asyncio.CancelledError):
                     await monitor(channel, config)
-            self.assertEqual(capture.await_count, 3)
+            self.assertEqual(fake_capture.await_count, 3)
             self.assertEqual(len(list((root / "recording").iterdir())), 2)
             self.assertEqual(len(list((root / "ready").iterdir())), 2)
 
@@ -183,11 +184,11 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             channel = Channel("Alice", "alice", "UTC")
             config = Config([channel], directory)
-            recording = Recording.start(config.root, channel)
+            recording = Recording.start(config.root, channel, "b")
             recording.video.write_bytes(b"previous")
             stopped = asyncio.Event()
 
-            async def chat(*args):
+            async def chat(*args: object) -> None:
                 try:
                     await asyncio.Event().wait()
                 finally:
@@ -197,12 +198,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             process.returncode = 0
             process.wait.return_value = 0
 
-            async def spawn(*args, **kwargs):
+            async def spawn(*args: str, **kwargs: Any) -> AsyncMock:
                 self.assertNotIn("--hls-live-restart", args)
                 kwargs["stdout"].write(b"new")
                 return process
 
-            with patch("recorder.streams.record_chat", chat), patch("asyncio.create_subprocess_exec", spawn):
+            with patch("recorder.streams._record_chat", chat), patch("asyncio.create_subprocess_exec", spawn):
                 self.assertEqual(await capture(channel, config, recording), 0)
             self.assertTrue(stopped.is_set())
             self.assertEqual(recording.video.read_bytes(), b"previousnew")
