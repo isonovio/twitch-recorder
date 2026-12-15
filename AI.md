@@ -16,7 +16,9 @@ with no private information; rewrite affected sections when the code changes.
 ## Requirements
 
 - Channels are configured in a TOML file passed with `--config` as `[[channels]]` with
-  `name`, `twitch_channel`, `timezone` (IANA). Top-level options: `data_dir` (relative to the
+  `url` (required: `https://www.twitch.tv/<login>` or `https://www.youtube.com/@<handle>`), `name`
+  (optional, defaults to the login/handle mapped to `[A-Za-z0-9_]+`), and `timezone` (optional IANA
+  name, default `UTC`). Top-level options: `data_dir` (relative to the
   config file), `poll_seconds` (30), `retry_seconds` (15), `quality` ("best").
 - Streamlink monitors and records video; chat-downloader records chat.
 - Completed files: `yyyy-mm-dd-n--name--streamlink.ts` plus the same basename with `.jsonl` for chat.
@@ -29,8 +31,10 @@ with no private information; rewrite affected sections when the code changes.
 `src/recorder` package (uv_build backend, `recorder` console script), in dependency order:
 
 - `config`: frozen `Channel`/`Config` dataclasses decoded by `msgspec.toml.decode(..., type=Config)`.
-  Field rules are msgspec `Meta` constraints (name `[A-Za-z0-9_]+`, Twitch login `[A-Za-z0-9_]{1,25}`,
-  positive intervals, non-empty channels/quality); `__post_init__` checks timezone and uniqueness.
+  Field rules are msgspec `Meta` constraints (explicit name `[A-Za-z0-9_]+`, positive intervals,
+  non-empty channels/quality). `Channel.__post_init__` checks the timezone, that `detect(url)` finds a
+  platform, and that a default name can be derived; `Channel.platform` and `Channel.label` (name or
+  default) are `cached_property`s, evaluated once in `__post_init__` to validate early. `Config.__post_init__` requires unique labels and URLs.
 - `recording`: `Recording(root, stem, broadcast_id)` owns the data-dir layout; `video`/`chat` are
   paths in `recording/`. `start` takes the channel-local day and the next number (highest match in
   `recording/` and `ready/`, plus one) and reserves the pair by touching both files; `finish` refuses
@@ -42,7 +46,8 @@ with no private information; rewrite affected sections when the code changes.
   - `streamlink`: `wait_for_live` (`--retry-streams`, `--retry-max=0 --json`, broadcast ID decoded
     into msgspec structs) and `record` (append `--stdout` to a file, optional `--hls-live-restart`).
   - `chat_downloader`: `record` runs the native JSONL writer until it exits.
-- `platforms`: one module per site, like `client`; not yet wired into `config`/`streams`.
+- `platforms`: one module per site, like `client`; used by `config`, not yet by `streams` (which still
+  passes `Channel.url` to the clients directly).
   - `platform`: `Platform(pattern, stream_url_template, stream, chat)`. `stream: StreamSource` is a
     protocol (`wait_for_live`, `record`) satisfied by the `client.streamlink` module;
     `chat: ChatSource | None` is `(url, broadcast_id, path) -> exit code`. `default_name` maps the

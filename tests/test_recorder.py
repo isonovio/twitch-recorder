@@ -19,7 +19,7 @@ class RecordingTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.channel = Channel("Alice_test", "alice", "America/New_York")
+        self.channel = Channel("https://www.twitch.tv/alice", "Alice_test", "America/New_York")
         self.now = datetime(2026, 10, 6, 2, tzinfo=UTC)
 
     def test_timezone_numbering_from_both_directories(self):
@@ -63,17 +63,19 @@ class ConfigTests(unittest.TestCase):
     def test_typed_toml_and_relative_data_path(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.toml"
-            path.write_text('data_dir="captures"\n[[channels]]\nname="Alice"\ntwitch_channel="alice"\ntimezone="UTC"\n')
+            path.write_text('data_dir="captures"\n[[channels]]\nurl="https://www.youtube.com/@Some.Handle"\n')
             config = load_config(path)
             self.assertIsInstance(config, Config)
             self.assertIsInstance(config.channels[0], Channel)
             self.assertEqual(config.root, Path(directory).resolve() / "captures")
             self.assertEqual(config.poll_seconds, 30)
+            self.assertEqual(config.channels[0].label, "Some_Handle")
+            self.assertEqual(config.channels[0].timezone, "UTC")
 
     def test_invalid_field_type_and_domain_values(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.toml"
-            entry = '[[channels]]\nname="Alice"\ntwitch_channel="alice"\ntimezone="UTC"\n'
+            entry = '[[channels]]\nname="Alice"\nurl="https://www.twitch.tv/alice"\ntimezone="UTC"\n'
             for text in (
                 'poll_seconds="fast"\n' + entry,
                 "poll_seconds=0\n" + entry,
@@ -83,6 +85,10 @@ class ConfigTests(unittest.TestCase):
                 'quality=""\n' + entry,
                 "channels=[]\n",
                 entry + entry,
+                entry + entry.replace('name="Alice"', 'name="Bob"'),
+                entry + entry.replace("twitch.tv/alice", "twitch.tv/bob"),
+                entry.replace("https://www.twitch.tv/alice", "https://example.com/alice"),
+                '[[channels]]\nurl="https://www.youtube.com/@日本"\n',
             ):
                 path.write_text(text)
                 with self.assertRaises(ValueError):
@@ -134,7 +140,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_appends_and_finished_broadcast_restarts_numbered(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            channel = Channel("Alice", "alice", "UTC")
+            channel = Channel("https://www.twitch.tv/alice", "Alice", "UTC")
             config = Config([channel], str(root), poll_seconds=0.001, retry_seconds=0.001)
             captured: list[Recording] = []
 
@@ -160,7 +166,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_shutdown_leaves_partial_pair(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            channel = Channel("Alice", "alice", "UTC")
+            channel = Channel("https://www.twitch.tv/alice", "Alice", "UTC")
             config = Config([channel], str(root))
             with (
                 patch("recorder.monitor.wait_for_live", AsyncMock(return_value="one")),
@@ -174,7 +180,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_previous_broadcast_is_not_appended_to_new_broadcast(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            channel = Channel("Alice", "alice", "UTC")
+            channel = Channel("https://www.twitch.tv/alice", "Alice", "UTC")
             config = Config([channel], str(root), retry_seconds=0.001, poll_seconds=0.001)
             wait = AsyncMock(side_effect=["one", "two", asyncio.CancelledError])
             fake_capture = AsyncMock(side_effect=[1, 0])
@@ -187,7 +193,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_channel_errors_are_retried_without_stopping_monitor(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            channel = Channel("Alice", "alice", "UTC")
+            channel = Channel("https://www.twitch.tv/alice", "Alice", "UTC")
             config = Config([channel], str(root), retry_seconds=0.001, poll_seconds=0.001)
             wait = AsyncMock(side_effect=["one", "one", "two", asyncio.CancelledError])
             fake_capture = AsyncMock(side_effect=[OSError("spawn failed"), 0, 0])
@@ -211,7 +217,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(list((root / "ready").iterdir())), 2)
 
     async def test_streamlink_handles_waiting(self):
-        channel = Channel("Alice", "alice", "UTC")
+        channel = Channel("https://www.twitch.tv/alice", "Alice", "UTC")
         config = Config([channel])
         process = AsyncMock()
         process.returncode = 0
@@ -224,7 +230,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_capture_appends_and_stops_chat(self):
         with tempfile.TemporaryDirectory() as directory:
-            channel = Channel("Alice", "alice", "UTC")
+            channel = Channel("https://www.twitch.tv/alice", "Alice", "UTC")
             config = Config([channel], directory)
             recording = Recording.start(config.root, channel, "b")
             recording.video.write_bytes(b"previous")

@@ -4,6 +4,9 @@ retry_seconds = 15
 quality = "best"
 
 [[channels]]
-name = "Alice"
-twitch_channel = "alice_twitch"
+url = "https://www.twitch.tv/alice_twitch"
+
+[[channels]]
+url = "https://www.youtube.com/@SomeHandle"
+name = "Some"
 timezone = "America/New_York"

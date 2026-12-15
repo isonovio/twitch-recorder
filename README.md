@@ -6,8 +6,11 @@ Copy `config.example.toml` to `config.toml` and edit it.
 
 ```toml
 [[channels]]
-name = "Alice"
-twitch_channel = "alice_twitch"
+url = "https://www.twitch.tv/alice_twitch"
+
+[[channels]]
+url = "https://www.youtube.com/@SomeHandle"  # name and timezone are optional
+name = "Some"
 timezone = "America/New_York"
 ```
 

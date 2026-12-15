@@ -22,7 +22,7 @@ async def _record_video(channel: Channel, config: Config, path: Path) -> int:
 async def _record_chat(channel: Channel, config: Config, path: Path) -> NoReturn:
     while True:
         code = await chat_downloader.record(channel.url, path)
-        _LOG.warning("%s: chat exited (%s); restarting", channel.name, code)
+        _LOG.warning("%s: chat exited (%s); restarting", channel.label, code)
         await asyncio.sleep(config.retry_seconds)
 
 

@@ -24,9 +24,9 @@ async def monitor(channel: Channel, config: Config) -> NoReturn:
                 recording = None
                 await asyncio.sleep(config.poll_seconds)
                 continue
-            _LOG.warning("%s: video exited (%s); retrying", channel.name, code)
+            _LOG.warning("%s: video exited (%s); retrying", channel.label, code)
         except (OSError, RuntimeError, ValueError) as error:
-            _LOG.error("%s: %s; retrying", channel.name, error)
+            _LOG.error("%s: %s; retrying", channel.label, error)
         await asyncio.sleep(config.retry_seconds)
 
 

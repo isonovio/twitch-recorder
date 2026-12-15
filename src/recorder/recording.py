@@ -61,7 +61,7 @@ class Recording:
     @classmethod
     def start(cls, root: Path, channel: Channel, broadcast_id: str, now: datetime | None = None) -> Self:
         day = _local_day(channel, now)
-        stem = f"{day}-{_next_number(root, channel.name, day)}--{channel.name}--streamlink"
+        stem = f"{day}-{_next_number(root, channel.label, day)}--{channel.label}--streamlink"
         recording = cls(root, stem, broadcast_id)
         recording._reserve()
         return recording
