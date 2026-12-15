@@ -102,19 +102,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 return 1 if len(captured) == 1 else 0
 
             wait = AsyncMock(
-                side_effect=[
-                    "one",
-                    RuntimeError("network failure"),
-                    "one",
-                    "one",
-                    "two",
-                    asyncio.CancelledError,
-                ]
+                side_effect=["one", RuntimeError("network failure"), "one", "one", "two", asyncio.CancelledError]
             )
-            with (
-                patch("recorder.monitor.wait_for_live", wait),
-                patch("recorder.monitor.capture", capture),
-            ):
+            with patch("recorder.monitor.wait_for_live", wait), patch("recorder.monitor.capture", capture):
                 with self.assertRaises(asyncio.CancelledError):
                     await monitor(channel, config)
             self.assertEqual(len(captured), 4)
@@ -145,10 +135,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             config = Config([channel], str(root), retry_seconds=0.001, poll_seconds=0.001)
             wait = AsyncMock(side_effect=["one", "two", asyncio.CancelledError])
             capture = AsyncMock(side_effect=[1, 0])
-            with (
-                patch("recorder.monitor.wait_for_live", wait),
-                patch("recorder.monitor.capture", capture),
-            ):
+            with patch("recorder.monitor.wait_for_live", wait), patch("recorder.monitor.capture", capture):
                 with self.assertRaises(asyncio.CancelledError):
                     await monitor(channel, config)
             self.assertEqual(len(list((root / "recording").iterdir())), 2)
@@ -189,8 +176,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=process)) as spawn:
             self.assertEqual(await wait_for_live(channel, config), "123")
         args = spawn.call_args.args
-        self.assertEqual(args[args.index("--retry-max") + 1], "0")
-        self.assertIn("--retry-streams", args)
+        self.assertIn("--retry-max=0", args)
+        self.assertIn("--retry-streams=30", args)
 
     async def test_capture_appends_and_stops_chat(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -215,10 +202,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 kwargs["stdout"].write(b"new")
                 return process
 
-            with (
-                patch("recorder.streams.record_chat", chat),
-                patch("asyncio.create_subprocess_exec", spawn),
-            ):
+            with patch("recorder.streams.record_chat", chat), patch("asyncio.create_subprocess_exec", spawn):
                 self.assertEqual(await capture(channel, config, recording), 0)
             self.assertTrue(stopped.is_set())
             self.assertEqual(recording.video.read_bytes(), b"previousnew")
