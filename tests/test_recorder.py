@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from recorder.config import Channel, Config, load_config
 from recorder.monitor import monitor
+from recorder.platforms import detect
 from recorder.recording import Recording, instance_lock
 from recorder.streams import capture, wait_for_live
 
@@ -86,6 +87,47 @@ class ConfigTests(unittest.TestCase):
                 path.write_text(text)
                 with self.assertRaises(ValueError):
                     load_config(path)
+
+
+class PlatformTests(unittest.IsolatedAsyncioTestCase):
+    def test_twitch_channel(self):
+        url = "https://www.twitch.tv/alice_twitch"
+        self.assertEqual(detect(url).stream_url(url), url)
+        self.assertEqual(detect(url).default_name(url), "alice_twitch")
+
+    def test_youtube_channel_resolves_to_live(self):
+        url = "https://www.youtube.com/@Some.Handle-x"
+        self.assertEqual(detect(url).stream_url(url), f"{url}/live")
+        self.assertEqual(detect(url).default_name(url), "Some_Handle_x")
+
+    def test_unusable_default_name_and_unsupported_urls(self):
+        with self.assertRaises(ValueError):
+            detect("https://www.youtube.com/@日本").default_name("https://www.youtube.com/@日本")
+        for url in (
+            "https://example.com/alice",
+            "https://twitch.tv/alice",
+            "https://www.twitch.tv/alice/",
+            "https://www.youtube.com/@alice/live",
+            "https://www.youtube.com/channel/UC0123456789abcdefghijkl",
+            "https://www.youtube.com/watch?v=abcdefghijk",
+        ):
+            with self.assertRaises(ValueError):
+                detect(url)
+
+    async def test_chat_urls(self):
+        process = AsyncMock()
+        process.returncode = 0
+        process.wait.return_value = 0
+        cases = [
+            ("https://www.twitch.tv/alice", "https://www.twitch.tv/alice"),
+            ("https://www.youtube.com/@alice", "https://www.youtube.com/watch?v=abcdefghijk"),
+        ]
+        for url, expected in cases:
+            chat = detect(url).chat
+            assert chat
+            with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=process)) as spawn:
+                self.assertEqual(await chat(url, "abcdefghijk", Path("chat.jsonl")), 0)
+            self.assertIn(expected, spawn.call_args.args)
 
 
 class WorkflowTests(unittest.IsolatedAsyncioTestCase):

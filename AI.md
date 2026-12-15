@@ -42,6 +42,16 @@ with no private information; rewrite affected sections when the code changes.
   - `streamlink`: `wait_for_live` (`--retry-streams`, `--retry-max=0 --json`, broadcast ID decoded
     into msgspec structs) and `record` (append `--stdout` to a file, optional `--hls-live-restart`).
   - `chat_downloader`: `record` runs the native JSONL writer until it exits.
+- `platforms`: one module per site, like `client`; not yet wired into `config`/`streams`.
+  - `platform`: `Platform(pattern, stream_url_template, stream, chat)`. `stream: StreamSource` is a
+    protocol (`wait_for_live`, `record`) satisfied by the `client.streamlink` module;
+    `chat: ChatSource | None` is `(url, broadcast_id, path) -> exit code`. `default_name` maps the
+    URL's `name` group to `[A-Za-z0-9_]+` or asks for an explicit name.
+  - `twitch` / `youtube`: each exports `PLATFORM`, accepting only canonical channel URLs
+    (`https://www.twitch.tv/<login>`, `https://www.youtube.com/@<handle>`). YouTube streams from
+    `@<handle>/live` (so Streamlink picks the current live video, not a channel-page VOD) and reads
+    chat from `watch?v=<broadcast_id>`.
+  - `__init__`: `detect(url)` returns the matching platform or raises `ValueError`.
 - `streams`: thin wrappers mapping `Channel`/`Config`/`Recording` onto the clients. `record_chat`
   restarts chat after `retry_seconds`; `capture` runs video and chat together and stops chat when
   video ends.
@@ -77,6 +87,9 @@ with no private information; rewrite affected sections when the code changes.
   `mise run test` via mise-action; `image` then builds and pushes
   `ghcr.io/<owner>/twitch-recorder` tagged `latest` and `sha-<short>`, authenticating with the
   workflow's `GITHUB_TOKEN` (`packages: write`).
+- The repo and the GHCR image are public, so the server pulls without `docker login`. Package
+  visibility is set separately from the repo (package settings on GitHub).
+- Server update: `docker compose pull && docker compose up -d` in the server folder.
 - `deploy/compose.yaml` is the server-side file: the server folder holds only `compose.yaml`,
   `config.toml`, and the data directory (`data_dir`, e.g. `data/`), mounted at `/recorder`; compose
   passes `--config config.toml`.
