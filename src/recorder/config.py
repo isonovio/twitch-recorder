@@ -33,6 +33,10 @@ class Channel:
     def label(self) -> str:
         return self.name or self.platform.default_name(self.url)
 
+    @cached_property
+    def stream_url(self) -> str:
+        return self.platform.stream_url(self.url)
+
 
 @dataclass(frozen=True)
 class Config:

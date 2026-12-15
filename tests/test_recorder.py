@@ -130,7 +130,6 @@ class PlatformTests(unittest.IsolatedAsyncioTestCase):
         ]
         for url, expected in cases:
             chat = detect(url).chat
-            assert chat
             with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=process)) as spawn:
                 self.assertEqual(await chat(url, "abcdefghijk", Path("chat.jsonl")), 0)
             self.assertIn(expected, spawn.call_args.args)
@@ -255,6 +254,37 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await capture(channel, config, recording), 0)
             self.assertTrue(stopped.is_set())
             self.assertEqual(recording.video.read_bytes(), b"previousnew")
+
+    async def test_youtube_live_check_uses_live_url(self):
+        channel = Channel("https://www.youtube.com/@alice")
+        process = AsyncMock()
+        process.returncode = 0
+        process.communicate.return_value = (json.dumps({"metadata": {"id": "abcdefghijk"}}).encode(), None)
+        with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=process)) as spawn:
+            self.assertEqual(await wait_for_live(channel, Config([channel])), "abcdefghijk")
+        self.assertIn("https://www.youtube.com/@alice/live", spawn.call_args.args)
+
+    async def test_youtube_capture_reads_chat_of_broadcast(self):
+        with tempfile.TemporaryDirectory() as directory:
+            channel = Channel("https://www.youtube.com/@alice")
+            config = Config([channel], directory)
+            recording = Recording.start(config.root, channel, "abcdefghijk")
+            chat_urls: list[str] = []
+            chat_started = asyncio.Event()
+
+            async def chat(url: str, path: Path) -> int:
+                chat_urls.append(url)
+                chat_started.set()
+                await asyncio.Event().wait()
+                return 0
+
+            async def video(*args: object) -> int:
+                await chat_started.wait()
+                return 0
+
+            with patch("recorder.client.chat_downloader.record", chat), patch("recorder.streams._record_video", video):
+                self.assertEqual(await capture(channel, config, recording), 0)
+            self.assertEqual(chat_urls, ["https://www.youtube.com/watch?v=abcdefghijk"])
 
 
 if __name__ == "__main__":

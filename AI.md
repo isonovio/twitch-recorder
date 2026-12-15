@@ -46,19 +46,19 @@ with no private information; rewrite affected sections when the code changes.
   - `streamlink`: `wait_for_live` (`--retry-streams`, `--retry-max=0 --json`, broadcast ID decoded
     into msgspec structs) and `record` (append `--stdout` to a file, optional `--hls-live-restart`).
   - `chat_downloader`: `record` runs the native JSONL writer until it exits.
-- `platforms`: one module per site, like `client`; used by `config`, not yet by `streams` (which still
-  passes `Channel.url` to the clients directly).
+- `platforms`: one module per site, like `client`; used by `config` and `streams`.
   - `platform`: `Platform(pattern, stream_url_template, stream, chat)`. `stream: StreamSource` is a
     protocol (`wait_for_live`, `record`) satisfied by the `client.streamlink` module;
-    `chat: ChatSource | None` is `(url, broadcast_id, path) -> exit code`. `default_name` maps the
+    `chat: ChatSource` (required) is `(url, broadcast_id, path) -> exit code`. `default_name` maps the
     URL's `name` group to `[A-Za-z0-9_]+` or asks for an explicit name.
   - `twitch` / `youtube`: each exports `PLATFORM`, accepting only canonical channel URLs
     (`https://www.twitch.tv/<login>`, `https://www.youtube.com/@<handle>`). YouTube streams from
     `@<handle>/live` (so Streamlink picks the current live video, not a channel-page VOD) and reads
     chat from `watch?v=<broadcast_id>`.
   - `__init__`: `detect(url)` returns the matching platform or raises `ValueError`.
-- `streams`: thin wrappers mapping `Channel`/`Config`/`Recording` onto the clients. `record_chat`
-  restarts chat after `retry_seconds`; `capture` runs video and chat together and stops chat when
+- `streams`: thin wrappers mapping `Channel`/`Config`/`Recording` onto `channel.platform`: the stream
+  source gets `Channel.stream_url` (cached; e.g. YouTube's `/live` URL), the chat source gets the
+  channel URL and the recording's broadcast ID. `record_chat` restarts chat after `retry_seconds`; `capture` runs video and chat together and stops chat when
   video ends.
 - `monitor`: per-channel loop holding the unfinished `Recording`; `run` starts one per channel in a
   `TaskGroup` and cancels its own task on SIGINT/SIGTERM, which cancels every channel.
@@ -108,6 +108,10 @@ with no private information; rewrite affected sections when the code changes.
 - Streamlink exits 0 on an explicit `ENDLIST` or an implicit HLS end (no new segments before the
   queue deadline, e.g. a streamer reconnect); a read timeout exits non-zero.
 - chat-downloader `--overwrite=false` appends to an existing file; SIGINT closes the writer cleanly.
+- Streamlink resolves `https://www.youtube.com/@<handle>/live` to the current live video and reports its
+  video ID as `metadata.id` (checked against a 24/7 channel).
+- chat-downloader 0.2.8 (latest; last push Nov 2025) fails on YouTube with "Unable to parse initial
+  video data" and still exits 0; upstream issues are open. YouTube chat recording is therefore broken.
 - Both CLIs accept `--option=value`.
 
 ## Conventions
