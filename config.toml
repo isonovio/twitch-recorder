@@ -1,0 +1,9 @@
+poll_seconds = 30
+retry_seconds = 15
+quality = "best"
+data_dir = "./recordings/"
+
+[[channels]]
+name = "Affinity"
+twitch_channel = "affinity_mp4"
+timezone = "Europe/London"
