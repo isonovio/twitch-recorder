@@ -11,6 +11,7 @@ _LOG = logging.getLogger(__name__)
 
 
 async def monitor(channel: Channel, config: Config) -> NoReturn:
+    _LOG.info("Monitoring %s at %s", channel.label, channel.url)
     recording: Recording | None = None
     while True:
         try:
