@@ -35,10 +35,11 @@ with no private information; rewrite affected sections when the code changes.
   non-empty channels/quality). `Channel.__post_init__` checks the timezone, that `detect(url)` finds a
   platform, and that a default name can be derived; `Channel.platform` and `Channel.label` (name or
   default) are `cached_property`s, evaluated once in `__post_init__` to validate early. `Config.__post_init__` requires unique labels and URLs.
-- `recording`: `Recording(root, stem, broadcast_id)` owns the data-dir layout; `video`/`chat` are
-  paths in `recording/`. `start` takes the channel-local day and the next number (highest match in
-  `recording/` and `ready/`, plus one) and reserves the pair by touching both files; `finish` refuses
-  to overwrite, then moves both to `ready/`. `instance_lock` is an `fcntl` lock on
+- `recording`: `Recording(root, stem, broadcast_id, kinds)` owns the data-dir layout; `video` is a
+  path in `recording/`, `chat` too or `None` when the platform has no chat source (`kinds` is video, plus
+  chat when `channel.platform.chat` exists; the file loops iterate over it). `start` takes the channel-local day and the next number (highest
+  match in `recording/` and `ready/`, plus one) and reserves the files by touching them; `finish`
+  refuses to overwrite, then moves them to `ready/`. `instance_lock` is an `fcntl` lock on
   `<data_dir>/.recorder.lock`.
 - `client`: external CLIs, knowing nothing of channels or config.
   - `process`: spawns subprocesses in their own session; `stop` sends SIGINT, then kills after 10 s
@@ -49,17 +50,17 @@ with no private information; rewrite affected sections when the code changes.
 - `platforms`: one module per site, like `client`; used by `config` and `streams`.
   - `platform`: `Platform(pattern, stream_url_template, stream, chat)`. `stream: StreamSource` is a
     protocol (`wait_for_live`, `record`) satisfied by the `client.streamlink` module;
-    `chat: ChatSource` (required) is `(url, broadcast_id, path) -> exit code`. `default_name` maps the
+    `chat: ChatSource | None` is `(url, broadcast_id, path) -> exit code`, or `None` for video only. `default_name` maps the
     URL's `name` group to `[A-Za-z0-9_]+` or asks for an explicit name.
   - `twitch` / `youtube`: each exports `PLATFORM`, accepting only canonical channel URLs
     (`https://www.twitch.tv/<login>`, `https://www.youtube.com/@<handle>`). YouTube streams from
-    `@<handle>/live` (so Streamlink picks the current live video, not a channel-page VOD) and reads
-    chat from `watch?v=<broadcast_id>`.
+    `@<handle>/live` (so Streamlink picks the current live video, not a channel-page VOD); it has no
+    chat source (see External API evidence).
   - `__init__`: `detect(url)` returns the matching platform or raises `ValueError`.
 - `streams`: thin wrappers mapping `Channel`/`Config`/`Recording` onto `channel.platform`: the stream
   source gets `Channel.stream_url` (cached; e.g. YouTube's `/live` URL), the chat source gets the
   channel URL and the recording's broadcast ID. `record_chat` restarts chat after `retry_seconds`; `capture` runs video and chat together and stops chat when
-  video ends.
+  video ends, or records video alone when the platform has no chat source.
 - `monitor`: per-channel loop holding the unfinished `Recording`; `run` starts one per channel in a
   `TaskGroup` and cancels its own task on SIGINT/SIGTERM, which cancels every channel.
 - `cli`: Typer command with typed options.
@@ -111,7 +112,9 @@ with no private information; rewrite affected sections when the code changes.
 - Streamlink resolves `https://www.youtube.com/@<handle>/live` to the current live video and reports its
   video ID as `metadata.id` (checked against a 24/7 channel).
 - chat-downloader 0.2.8 (latest; last push Nov 2025) fails on YouTube with "Unable to parse initial
-  video data" and still exits 0; upstream issues are open. YouTube chat recording is therefore broken.
+  video data" and still exits 0; upstream issues are open. YouTube's `chat` is therefore `None`
+  (video only). To re-enable once fixed, give `youtube.PLATFORM` a chat source that runs
+  chat-downloader on `https://www.youtube.com/watch?v=<broadcast_id>`.
 - Both CLIs accept `--option=value`.
 
 ## Conventions

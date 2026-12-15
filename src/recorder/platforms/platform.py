@@ -19,7 +19,7 @@ class Platform:
     pattern: re.Pattern[str]
     stream_url_template: str
     stream: StreamSource
-    chat: ChatSource
+    chat: ChatSource | None
 
     def matches(self, url: str) -> bool:
         return self.pattern.fullmatch(url) is not None

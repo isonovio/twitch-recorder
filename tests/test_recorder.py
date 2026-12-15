@@ -30,6 +30,7 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(second.video.name, "2026-10-05-2--Alice_test--streamlink.ts")
         third = Recording.start(self.root, self.channel, "b", self.now)
         self.assertEqual(third.video.name, "2026-10-05-3--Alice_test--streamlink.ts")
+        assert third.chat
         self.assertEqual(third.chat.name, "2026-10-05-3--Alice_test--streamlink.jsonl")
         tomorrow = datetime(2026, 10, 6, 12, tzinfo=UTC)
         next_day = Recording.start(self.root, self.channel, "b", tomorrow)
@@ -45,11 +46,19 @@ class RecordingTests(unittest.TestCase):
 
     def test_never_overwrites_ready_pair(self):
         recording = Recording.start(self.root, self.channel, "b", self.now)
+        assert recording.chat
         (self.root / "ready" / recording.chat.name).write_text("existing")
         with self.assertRaises(FileExistsError):
             recording.finish()
         self.assertTrue(recording.video.exists())
         self.assertTrue(recording.chat.exists())
+
+    def test_video_only_platform(self):
+        recording = Recording.start(self.root, Channel("https://www.youtube.com/@alice"), "b", self.now)
+        self.assertIsNone(recording.chat)
+        self.assertEqual([path.name for path in (self.root / "recording").iterdir()], [recording.video.name])
+        recording.finish()
+        self.assertEqual([path.name for path in (self.root / "ready").iterdir()], [recording.video.name])
 
     def test_instance_lock(self):
         with instance_lock(self.root), self.assertRaises(RuntimeError):
@@ -120,19 +129,16 @@ class PlatformTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 detect(url)
 
-    async def test_chat_urls(self):
+    async def test_chat_sources(self):
+        self.assertIsNone(detect("https://www.youtube.com/@alice").chat)
+        chat = detect("https://www.twitch.tv/alice").chat
+        assert chat
         process = AsyncMock()
         process.returncode = 0
         process.wait.return_value = 0
-        cases = [
-            ("https://www.twitch.tv/alice", "https://www.twitch.tv/alice"),
-            ("https://www.youtube.com/@alice", "https://www.youtube.com/watch?v=abcdefghijk"),
-        ]
-        for url, expected in cases:
-            chat = detect(url).chat
-            with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=process)) as spawn:
-                self.assertEqual(await chat(url, "abcdefghijk", Path("chat.jsonl")), 0)
-            self.assertIn(expected, spawn.call_args.args)
+        with patch("asyncio.create_subprocess_exec", AsyncMock(return_value=process)) as spawn:
+            self.assertEqual(await chat("https://www.twitch.tv/alice", "b", Path("chat.jsonl")), 0)
+        self.assertIn("https://www.twitch.tv/alice", spawn.call_args.args)
 
 
 class WorkflowTests(unittest.IsolatedAsyncioTestCase):
@@ -264,27 +270,18 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await wait_for_live(channel, Config([channel])), "abcdefghijk")
         self.assertIn("https://www.youtube.com/@alice/live", spawn.call_args.args)
 
-    async def test_youtube_capture_reads_chat_of_broadcast(self):
+    async def test_youtube_capture_records_video_only(self):
         with tempfile.TemporaryDirectory() as directory:
             channel = Channel("https://www.youtube.com/@alice")
             config = Config([channel], directory)
             recording = Recording.start(config.root, channel, "abcdefghijk")
-            chat_urls: list[str] = []
-            chat_started = asyncio.Event()
-
-            async def chat(url: str, path: Path) -> int:
-                chat_urls.append(url)
-                chat_started.set()
-                await asyncio.Event().wait()
-                return 0
-
-            async def video(*args: object) -> int:
-                await chat_started.wait()
-                return 0
-
-            with patch("recorder.client.chat_downloader.record", chat), patch("recorder.streams._record_video", video):
+            chat = AsyncMock()
+            with (
+                patch("recorder.streams._record_chat", chat),
+                patch("recorder.streams._record_video", AsyncMock(return_value=0)),
+            ):
                 self.assertEqual(await capture(channel, config, recording), 0)
-            self.assertEqual(chat_urls, ["https://www.youtube.com/watch?v=abcdefghijk"])
+            chat.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -57,12 +57,14 @@ class Recording:
     root: Path
     stem: str
     broadcast_id: str
+    kinds: tuple[_Kind, ...]
 
     @classmethod
     def start(cls, root: Path, channel: Channel, broadcast_id: str, now: datetime | None = None) -> Self:
         day = _local_day(channel, now)
         stem = f"{day}-{_next_number(root, channel.label, day)}--{channel.label}--streamlink"
-        recording = cls(root, stem, broadcast_id)
+        kinds = (_Kind.VIDEO, _Kind.CHAT) if channel.platform.chat else (_Kind.VIDEO,)
+        recording = cls(root, stem, broadcast_id, kinds)
         recording._reserve()
         return recording
 
@@ -71,8 +73,8 @@ class Recording:
         return self._path(_Stage.RECORDING, _Kind.VIDEO)
 
     @property
-    def chat(self) -> Path:
-        return self._path(_Stage.RECORDING, _Kind.CHAT)
+    def chat(self) -> Path | None:
+        return self._path(_Stage.RECORDING, _Kind.CHAT) if _Kind.CHAT in self.kinds else None
 
     def finish(self) -> None:
         targets = self._files(_Stage.READY)
@@ -86,7 +88,7 @@ class Recording:
         return self.root / stage / f"{self.stem}{kind}"
 
     def _files(self, stage: _Stage) -> list[Path]:
-        return [self._path(stage, kind) for kind in _Kind]
+        return [self._path(stage, kind) for kind in self.kinds]
 
     def _reserve(self) -> None:
         for stage in _Stage:
