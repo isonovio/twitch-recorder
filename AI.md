@@ -72,10 +72,14 @@ with no private information; rewrite affected sections when the code changes.
   `HOME=/tmp` keeps Streamlink/chat-downloader caches writable.
 - `.dockerignore` allowlists `pyproject.toml`, `uv.lock`, and `src/`, so configs and recordings never
   enter the image.
+- CI (`.github/workflows/image.yml`): on push to `main` (or manual dispatch), `test` runs
+  `mise run test` via mise-action; `image` then builds and pushes
+  `ghcr.io/<owner>/twitch-recorder` tagged `latest` and `sha-<short>`, authenticating with the
+  workflow's `GITHUB_TOKEN` (`packages: write`).
 - `deploy/compose.yaml` is the server-side file: the server folder holds only `compose.yaml`,
   `config.toml` (default `data_dir = "."`), `recording/`, and `ready/`, mounted at `/recorder`.
   `init: true` and `stop_grace_period: 60s` let SIGTERM stop the child processes cleanly;
-  `user: 1000:1000` keeps files owned by the server user. Replace `OWNER` with the registry owner.
+  `user: 1000:1000` keeps files owned by the server user.
 
 ## External API evidence (Streamlink 8.6.1, chat-downloader 0.2.8)
 
