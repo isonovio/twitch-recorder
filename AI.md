@@ -1,7 +1,7 @@
 # Twitch recorder
 
-Small Python program that watches Twitch channels and archives each broadcast's video and chat
-as a matching file pair. Runs on macOS/Linux. Keep this file a description of the current state
+Small Python program that watches Twitch and YouTube channels and archives each broadcast's video,
+plus chat on Twitch, as matching files. Runs on macOS/Linux. Keep this file a description of the current state
 with no private information; rewrite affected sections when the code changes.
 
 ## Getting started
@@ -59,9 +59,9 @@ with no private information; rewrite affected sections when the code changes.
   - `__init__`: `detect(url)` returns the matching platform or raises `ValueError`.
 - `streams`: thin wrappers mapping `Channel`/`Config`/`Recording` onto `channel.platform`: the stream
   source gets `Channel.stream_url` (cached; e.g. YouTube's `/live` URL), the chat source gets the
-  channel URL and the recording's broadcast ID. `record_chat` restarts chat after `retry_seconds`; `capture` runs video and chat together and stops chat when
+  channel URL and the recording's broadcast ID. `_record_chat` restarts chat after `retry_seconds`; `capture` runs video and chat together and stops chat when
   video ends, or records video alone when the platform has no chat source.
-- `monitor`: per-channel loop holding the unfinished `Recording`; `run` starts one per channel in a
+- `monitor`: per-channel loop, logging `Monitoring <label> at <url>` at startup and holding the unfinished `Recording`; `run` starts one per channel in a
   `TaskGroup` and cancels its own task on SIGINT/SIGTERM, which cancels every channel.
 - `cli`: Typer command with typed options.
 - `tests/test_recorder.py`: simulated broadcasts and processes; no Twitch access needed.
@@ -115,6 +115,9 @@ with no private information; rewrite affected sections when the code changes.
   video data" and still exits 0; upstream issues are open. YouTube's `chat` is therefore `None`
   (video only). To re-enable once fixed, give `youtube.PLATFORM` a chat source that runs
   chat-downloader on `https://www.youtube.com/watch?v=<broadcast_id>`.
+- YouTube may serve datacenter IPs a "confirm you're not a bot" page (seen on the VPS). Streamlink then
+  reports no playable streams, so the channel looks offline and keeps waiting without an error. The
+  same URL works from a residential connection.
 - Both CLIs accept `--option=value`.
 
 ## Conventions
@@ -127,4 +130,12 @@ with no private information; rewrite affected sections when the code changes.
 
 ## Status
 
-- Live Twitch capture has not been verified end to end.
+- The Docker image runs on the VPS. A full live Twitch broadcast landing in `ready/` has not been
+  explicitly confirmed.
+- Open: YouTube recording does not work from the VPS because of the bot check above. Options, none
+  tried or implemented:
+  1. Cookies (try first): test Streamlink on the VPS with `--http-cookies-file`, exported from a
+     throwaway Google account. If it works, add an optional per-channel `cookies_file` (relative to
+     the config file) passed to Streamlink. Keep cookies on the server only, never in git.
+  2. A residential proxy via `--http-proxy`.
+  3. Record YouTube channels from a home machine.
