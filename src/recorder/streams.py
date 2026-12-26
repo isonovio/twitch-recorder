@@ -36,7 +36,7 @@ async def capture(channel: Channel, config: Config, recording: Recording) -> int
         video = asyncio.create_task(_record_video(channel, config, recording.video))
         try:
             await asyncio.wait((video, chat), return_when=asyncio.FIRST_COMPLETED)
-            if chat.done():  # re-raise the exception of chat crahsed
+            if chat.done():  # re-raise the exception of chat crashed
                 await chat
             return await video
         finally:
